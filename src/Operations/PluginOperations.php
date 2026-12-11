@@ -332,7 +332,7 @@ final readonly class PluginOperations
                 'type' => 'object',
                 'properties' => ['plugin' => [
                     'type' => 'string',
-                    'description' => 'Plugin name, e.g. "<Name>Plugin".',
+                    'description' => 'Plugin name as declared, e.g. "<Name>" (do not append a "Plugin" suffix unless the class name carries one).',
                     'x-milpa-source' => ['tool' => 'plugins.list', 'key' => 'name'],
                 ]],
                 'required' => ['plugin'],
@@ -393,7 +393,7 @@ final readonly class PluginOperations
                     'type' => 'object',
                     'properties' => ['plugin' => [
                         'type' => 'string',
-                        'description' => 'Plugin name, e.g. "<Name>Plugin".',
+                        'description' => 'Plugin name as declared, e.g. "<Name>" (do not append a "Plugin" suffix unless the class name carries one).',
                         'x-milpa-source' => ['tool' => 'plugins.list', 'key' => 'name'],
                     ]],
                     'required' => ['plugin'],
@@ -512,7 +512,7 @@ final readonly class PluginOperations
             inputSchema: [
                 'type' => 'object',
                 'properties' => [
-                    'name' => ['type' => 'string', 'description' => 'Plugin name, e.g. "<Name>Plugin".'],
+                    'name' => ['type' => 'string', 'description' => 'Plugin name as declared, e.g. "<Name>" (do not append a "Plugin" suffix unless the class name carries one).'],
                     'version' => ['type' => 'string', 'description' => 'Target version constraint; omitted means the newest.'],
                 ],
                 'required' => ['name'],
@@ -542,7 +542,7 @@ final readonly class PluginOperations
             inputSchema: [
                 'type' => 'object',
                 'properties' => [
-                    'name' => ['type' => 'string', 'description' => 'Plugin name, e.g. "<Name>Plugin".'],
+                    'name' => ['type' => 'string', 'description' => 'Plugin name as declared, e.g. "<Name>" (do not append a "Plugin" suffix unless the class name carries one).'],
                     'keepData' => [
                         'type' => 'boolean',
                         'description' => 'Leave the plugin directory in place instead of deleting it.',
@@ -574,7 +574,7 @@ final readonly class PluginOperations
         return [
             'type' => 'object',
             'properties' => [
-                'name' => ['type' => 'string', 'description' => 'Plugin name, e.g. "<Name>Plugin".'],
+                'name' => ['type' => 'string', 'description' => 'Plugin name as declared, e.g. "<Name>" (do not append a "Plugin" suffix unless the class name carries one).'],
             ],
             'required' => ['name'],
         ];
