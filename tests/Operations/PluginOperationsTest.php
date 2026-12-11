@@ -133,12 +133,13 @@ final class PluginOperationsTest extends TestCase
             foreach ($texts as $where => $text) {
                 foreach (self::shown($text) as $value) {
                     $shown[] = $value;
-                    self::assertTrue(self::isAForm($value), "{$where} shows «{$value}»: an example shows the form of the value — \"<Name>Plugin\", \"<vendor>/<package>:<constraint>\" — never a name of its own");
+                    self::assertTrue(self::isAForm($value), "{$where} shows «{$value}»: an example shows the form of the value — \"<Name>\", \"<vendor>/<package>:<constraint>\" — never a name of its own");
                 }
             }
         }
 
-        self::assertContains('<Name>Plugin', $shown, 'the control: the contracts do show examples');
+        self::assertContains('<Name>', $shown, 'the control: the contracts do show examples');
+        self::assertNotContains('<Name>Plugin', $shown, 'contracts must not teach a Plugin suffix that make what=plugin does not generate');
         self::assertContains('<vendor>/<package>:<constraint>', $shown);
     }
 
@@ -147,6 +148,7 @@ final class PluginOperationsTest extends TestCase
     {
         self::assertSame(['ThingPlugin'], self::shown('Plugin name, e.g. "ThingPlugin".'));
         self::assertSame([], self::shown('Plugin name.'));
+        self::assertTrue(self::isAForm('<Name>'));
         self::assertTrue(self::isAForm('<Name>Plugin'));
         self::assertTrue(self::isAForm('<vendor>/<package>:<constraint>'));
         self::assertFalse(self::isAForm('ThingPlugin'), 'a name');
