@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [0.19.2](https://github.com/getmilpa/plugin/compare/v0.19.1...v0.19.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* align plugin name schema form with make what=plugin ([#59](https://github.com/getmilpa/plugin/issues/59)) ([11d7c90](https://github.com/getmilpa/plugin/commit/11d7c90160dc49f437bcfd8638c49464f9982b0c))
+
 ## [0.19.1](https://github.com/getmilpa/plugin/compare/v0.19.0...v0.19.1) (2026-10-07)
 
 
