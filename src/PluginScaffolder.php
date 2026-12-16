@@ -31,6 +31,9 @@ namespace Milpa\Plugin;
  *   ├── Migrations/
  *   ├── Records/
  *   └── Resources/views/
+ *
+ * @deprecated Since 0.19.3 (greenhouse decisions/0650): superseded by `milpa/devtools`
+ *             (`PluginGenerator` / `php bin/coa make plugin`).
  */
 final class PluginScaffolder
 {
