@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [0.19.3](https://github.com/getmilpa/plugin/compare/v0.19.2...v0.19.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **plugin:** mark unused PluginScaffolder deprecated in favor of milpa/devtools ([#62](https://github.com/getmilpa/plugin/issues/62)) ([11d65cc](https://github.com/getmilpa/plugin/commit/11d65cc25f7961182a9731b8cf549d15042081e1))
+
 ## [0.19.2](https://github.com/getmilpa/plugin/compare/v0.19.1...v0.19.2) (2026-12-11)
 
 
