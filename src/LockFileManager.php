@@ -72,7 +72,7 @@ final class LockFileManager
     }
 
     /**
-     * Read the lock file. Returns null if it doesn't exist.
+     * Read the lock file, returning null for absent or malformed data.
      *
      * @return array{milpa-version: string, generated-at: string, content-hash?: string, plugins?: array<string, array{version: string, source: string, installed-at: string, composer-deps?: array<string>}>}|null
      */
@@ -88,7 +88,59 @@ final class LockFileManager
         }
 
         $data = json_decode($json, true);
-        return is_array($data) ? $data : null;
+        if (!is_array($data)
+            || !is_string($data['milpa-version'] ?? null)
+            || !is_string($data['generated-at'] ?? null)
+            || (array_key_exists('content-hash', $data) && !is_string($data['content-hash']))
+        ) {
+            return null;
+        }
+
+        if (array_key_exists('plugins', $data)) {
+            if (!is_array($data['plugins'])) {
+                return null;
+            }
+            $plugins = [];
+            foreach ($data['plugins'] as $name => $entry) {
+                $plugin = self::pluginEntry($entry);
+                if (!is_string($name) || $plugin === null) {
+                    return null;
+                }
+                $plugins[$name] = $plugin;
+            }
+            $data['plugins'] = $plugins;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Keep the original keys and their order because verification uses the serialized entries.
+     *
+     * @return array{version: string, source: string, installed-at: string, composer-deps?: array<string>}|null
+     */
+    private static function pluginEntry(mixed $entry): ?array
+    {
+        if (!is_array($entry)
+            || !is_string($entry['version'] ?? null)
+            || !is_string($entry['source'] ?? null)
+            || !is_string($entry['installed-at'] ?? null)
+        ) {
+            return null;
+        }
+
+        if (array_key_exists('composer-deps', $entry)) {
+            if (!is_array($entry['composer-deps'])) {
+                return null;
+            }
+            foreach ($entry['composer-deps'] as $dependency) {
+                if (!is_string($dependency)) {
+                    return null;
+                }
+            }
+        }
+
+        return $entry;
     }
 
     /**

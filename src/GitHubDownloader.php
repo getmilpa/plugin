@@ -250,7 +250,18 @@ final class GitHubDownloader implements PluginDownloaderInterface
     public function getRepoInfo(string $owner, string $repo): ?array
     {
         $data = $this->apiGet("repos/{$owner}/{$repo}");
-        return is_array($data) ? $data : null;
+        if (!is_array($data)
+            || !is_string($data['default_branch'] ?? null)
+            || !is_int($data['stargazers_count'] ?? null)
+            || !is_string($data['description'] ?? '')
+        ) {
+            return null;
+        }
+
+        // A repository without a description reports null. Keep the remaining API fields intact.
+        $data['description'] ??= '';
+
+        return $data;
     }
 
     /**

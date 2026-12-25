@@ -168,4 +168,56 @@ final class LockFileManagerTest extends TestCase
 
         $this->assertFalse($manager->verify());
     }
+
+    public function testReadingAVersionedLockPreservesOptionalFieldsAndTheOrderOfPluginData(): void
+    {
+        $manager = new LockFileManager($this->rootPath);
+        $header = ['milpa-version' => '2.0.0', 'generated-at' => '2026-04-02'];
+        file_put_contents($manager->getPath(), json_encode($header, JSON_THROW_ON_ERROR));
+        self::assertSame($header, $manager->read());
+
+        $entry = [
+            'source' => 'local',
+            'installed-at' => '2026-04-02',
+            'version' => '1.0.0',
+            'composer-deps' => ['vendor/package' => '^1.0'],
+            'extra' => ['preserved' => true],
+        ];
+        $lock = $header + ['plugins' => ['Example' => $entry]];
+        file_put_contents($manager->getPath(), json_encode($lock, JSON_THROW_ON_ERROR));
+        self::assertSame($lock, $manager->read());
+        self::assertSame($entry, $manager->getPluginLock('Example'));
+    }
+
+    public function testInvalidHeadersAndMalformedNestedEntriesAreRejectedAsAWhole(): void
+    {
+        $manager = new LockFileManager($this->rootPath);
+        $header = ['milpa-version' => '2.0.0', 'generated-at' => '2026-04-02'];
+        $entry = ['version' => '1.0.0', 'source' => 'local', 'installed-at' => '2026-04-02'];
+        $invalid = [
+            [],
+            ['milpa-version' => 2] + $header,
+            ['generated-at' => null] + $header,
+            ['content-hash' => []] + $header,
+            ['plugins' => null] + $header,
+            ['plugins' => [$entry]] + $header,
+        ];
+        foreach ([
+            false,
+            ['version' => 1] + $entry,
+            ['source' => null] + $entry,
+            ['installed-at' => []] + $entry,
+            ['composer-deps' => 'package'] + $entry,
+            ['composer-deps' => ['ok', 7]] + $entry,
+        ] as $malformed) {
+            $invalid[] = $header + ['plugins' => ['Example' => $entry, 'Broken' => $malformed]];
+        }
+
+        foreach ($invalid as $lock) {
+            file_put_contents($manager->getPath(), json_encode($lock, JSON_THROW_ON_ERROR));
+            self::assertNull($manager->read());
+            self::assertNull($manager->getPluginLock('Example'));
+            self::assertFalse($manager->verify());
+        }
+    }
 }
