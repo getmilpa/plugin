@@ -397,4 +397,15 @@ final class PluginManifestTest extends TestCase
         $this->expectExceptionMessage('provides capability record');
         $manifest->toMetadataArray();
     }
+
+    public function testNonDeclarationsDoNotDisplaceOrReorderCapabilityRecords(): void
+    {
+        $record = ['id' => 'audit.sink', 'interface' => 'AuditSink', 'contractVersion' => '1.0.0'];
+        $manifest = PluginManifest::fromArray($this->baseData([
+            'capabilities' => ['provides' => [null, $record, false, 'Acme\\Logger', 42]],
+            'contracts' => ['provides' => ['OldLogger']],
+        ]));
+
+        self::assertSame([$record, 'Acme\\Logger'], $manifest->toMetadataArray()['provides']);
+    }
 }

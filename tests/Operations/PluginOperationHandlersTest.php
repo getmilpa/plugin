@@ -80,16 +80,12 @@ final class PluginOperationHandlersTest extends TestCase
 
     public function testLocalRegistrationRehearsesTheProposedFileBeforeWritingIt(): void
     {
-        $root = sys_get_temp_dir() . '/registration-' . bin2hex(random_bytes(8));
+        $root = $this->localPluginRoot();
         $file = $root . '/config/plugins.php';
-        $class = $root . '/src/Plugins/Report/Report.php';
-        mkdir(\dirname($file), 0700, true);
-        mkdir(\dirname($class), 0700, true);
-        $initial = "<?php\nreturn [\n];\n";
-        file_put_contents($file, $initial);
-        file_put_contents($class, "<?php\n");
 
         try {
+            $initial = "<?php\nreturn [\n];\n";
+            file_put_contents($file, $initial);
             $witness = $this->createMock(BootWitnessInterface::class);
             $witness->expects(self::once())->method('writeIfItBoots')->willReturnCallback(
                 static function (array $writes, callable $commit, bool $recovery) use ($file, $initial): array {
@@ -106,11 +102,7 @@ final class PluginOperationHandlersTest extends TestCase
             self::assertSame(['config/plugins.php'], $answer['unwritten']);
             self::assertSame($initial, file_get_contents($file));
         } finally {
-            unlink($class);
-            unlink($file);
-            foreach (['src/Plugins/Report', 'src/Plugins', 'src', 'config', ''] as $directory) {
-                rmdir($root . '/' . $directory);
-            }
+            $this->removeLocalPlugin($root);
         }
     }
 
@@ -168,6 +160,55 @@ final class PluginOperationHandlersTest extends TestCase
             unlink($file);
             rmdir(\dirname($file));
             rmdir($root);
+        }
+    }
+
+    public function testRegistrationCannotReportSuccessUnlessTheConfigurationWasWritten(): void
+    {
+        $root = $this->localPluginRoot();
+        $file = $root . '/config/plugins.php';
+
+        try {
+            $witness = $this->createMock(BootWitnessInterface::class);
+            // A witness that returns a positive result without invoking the write callback.
+            $witness->expects(self::once())->method('writeIfItBoots')->willReturn(['refused' => null, 'said' => []]);
+            $registration = new LocalPluginRegistration($root, null, $witness);
+
+            $missing = $registration->register('Report');
+            self::assertFalse($missing['ok']);
+            self::assertStringContainsString('could not read', $missing['error']);
+            self::assertFileDoesNotExist($file);
+
+            $initial = "<?php\nreturn [\n];\n";
+            file_put_contents($file, $initial);
+            $unwritten = $registration->register('Report');
+            self::assertFalse($unwritten['ok']);
+            self::assertStringContainsString('could not write', $unwritten['error']);
+            self::assertSame(['    \\App\\Plugins\\Report\\Report::class,'], $unwritten['add_by_hand']);
+            self::assertSame($initial, file_get_contents($file));
+        } finally {
+            $this->removeLocalPlugin($root);
+        }
+    }
+
+    private function localPluginRoot(): string
+    {
+        $root = sys_get_temp_dir() . '/registration-' . bin2hex(random_bytes(8));
+        mkdir($root . '/config', 0700, true);
+        mkdir($root . '/src/Plugins/Report', 0700, true);
+        file_put_contents($root . '/src/Plugins/Report/Report.php', "<?php\n");
+
+        return $root;
+    }
+
+    private function removeLocalPlugin(string $root): void
+    {
+        unlink($root . '/src/Plugins/Report/Report.php');
+        if (is_file($root . '/config/plugins.php')) {
+            unlink($root . '/config/plugins.php');
+        }
+        foreach (['src/Plugins/Report', 'src/Plugins', 'src', 'config', ''] as $directory) {
+            rmdir($root . '/' . $directory);
         }
     }
 }
