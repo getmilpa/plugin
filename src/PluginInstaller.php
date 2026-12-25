@@ -247,8 +247,10 @@ final class PluginInstaller implements PluginInstallerInterface
             if (class_exists($className)) {
                 try {
                     $pluginInstance = new $className($this->container);
-                    $pluginInstance->install();
-                    $this->output("Plugin install() executed", 'info');
+                    if (is_callable([$pluginInstance, 'install'])) {
+                        $pluginInstance->install();
+                        $this->output("Plugin install() executed", 'info');
+                    }
                 } catch (\Exception $e) {
                     $this->output("Warning: install() failed: {$e->getMessage()}", 'warning');
                 }
@@ -557,7 +559,9 @@ final class PluginInstaller implements PluginInstallerInterface
         if (class_exists($className)) {
             try {
                 $pluginInstance = new $className($this->container);
-                $pluginInstance->uninstall();
+                if (is_callable([$pluginInstance, 'uninstall'])) {
+                    $pluginInstance->uninstall();
+                }
             } catch (\Exception) {
                 // Continue with removal even if uninstall() fails
             }
@@ -682,9 +686,10 @@ final class PluginInstaller implements PluginInstallerInterface
     }
 
     /**
-     * Get metadata for all installed & enabled plugins.
+     * Supply the dependency resolver with the installed names, versions and provider records.
+     * Only the candidate manifest contributes requirements to this check.
      *
-     * @return list<array<string, mixed>>
+     * @return list<array{name: string, version: string, provides: array<int, string|array<string, mixed>>}>
      */
     private function getInstalledPluginsMetadata(): array
     {
@@ -700,8 +705,11 @@ final class PluginInstaller implements PluginInstallerInterface
                 try {
                     $manifest = PluginManifest::fromPath($manifestPath);
                     $meta = $manifest->toMetadataArray();
-                    $meta['name'] = $pluginName;
-                    $metadata[] = $meta;
+                    $metadata[] = [
+                        'name' => $pluginName,
+                        'version' => $meta['version'],
+                        'provides' => $meta['provides'],
+                    ];
                     continue;
                 } catch (\Exception) {
                     // Fall through to basic info
@@ -713,7 +721,6 @@ final class PluginInstaller implements PluginInstallerInterface
                 'name' => $pluginName,
                 'version' => $record->version,
                 'provides' => [],
-                'requires' => [],
             ];
         }
 

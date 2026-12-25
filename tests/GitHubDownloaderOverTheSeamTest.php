@@ -189,6 +189,28 @@ final class GitHubDownloaderOverTheSeamTest extends TestCase
         self::assertSame('main', $info['default_branch']);
     }
 
+    public function testRepoInfoKeepsExtraFieldsAndNormalizesAnAbsentDescription(): void
+    {
+        $data = ['description' => null, 'default_branch' => 'main', 'stargazers_count' => 0, 'archived' => false];
+        $downloader = $this->downloader(['repos/acme/plugin' => [200, json_encode($data, JSON_THROW_ON_ERROR)]]);
+        self::assertSame(['description' => ''] + $data, $downloader->getRepoInfo('acme', 'plugin'));
+    }
+
+    public function testMalformedRepositoryFieldsDoNotEscapeAsRepositoryInfo(): void
+    {
+        $valid = ['description' => 'Example', 'default_branch' => 'main', 'stargazers_count' => 1];
+        foreach ([
+            [],
+            ['error' => 'unknown'],
+            ['description' => []] + $valid,
+            ['default_branch' => false] + $valid,
+            ['stargazers_count' => '1'] + $valid,
+        ] as $data) {
+            $downloader = $this->downloader(['repos/acme/plugin' => [200, json_encode($data, JSON_THROW_ON_ERROR)]]);
+            self::assertNull($downloader->getRepoInfo('acme', 'plugin'));
+        }
+    }
+
     public function testRepoInfoForSomethingThatIsNotThereIsNull(): void
     {
         $downloader = $this->downloader(['repos/acme/plugin' => [404, 'Not Found']]);

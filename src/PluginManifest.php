@@ -478,16 +478,54 @@ final class PluginManifest implements PluginManifestInterface
      */
     public function toMetadataArray(): array
     {
+        $author = $this->data['authors'][0]['name'] ?? null;
+        $homepage = $this->data['homepage'] ?? null;
+        $email = $this->data['authors'][0]['email'] ?? null;
+
         return [
             'name' => $this->getDisplayName(),
             'version' => (string) $this->version,
-            'author' => $this->data['authors'][0]['name'] ?? 'Unknown',
-            'site' => $this->data['homepage'] ?? $this->data['authors'][0]['email'] ?? '',
+            'author' => is_string($author) ? $author : 'Unknown',
+            'site' => is_string($homepage) ? $homepage : (is_string($email) ? $email : ''),
             'type' => $this->getType(),
-            'provides' => $this->rawCapabilityRecords('provides'),
-            'requires' => $this->rawCapabilityRecords('requires'),
-            'suggests' => $this->rawCapabilityRecords('suggests'),
+            'provides' => $this->metadataCapabilities('provides'),
+            'requires' => $this->metadataCapabilities('requires'),
+            'suggests' => $this->metadataCapabilities('suggests'),
         ];
+    }
+
+    /**
+     * Keep legacy class names and canonical records intact for the metadata interface.
+     *
+     * @return list<class-string|array<string, mixed>>
+     */
+    private function metadataCapabilities(string $kind): array
+    {
+        $entries = [];
+        foreach ($this->rawCapabilityRecords($kind) as $entry) {
+            if (is_string($entry)) {
+                self::assertInterfaceName($entry, $kind);
+            }
+            $entries[] = $entry;
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Check the declared PHP name without autoloading a dependency that may still need installing.
+     * Older manifests also refer to interfaces in the global namespace.
+     *
+     * @phpstan-assert class-string $name
+     */
+    private static function assertInterfaceName(string $name, string $kind): void
+    {
+        $qualified = str_starts_with($name, '\\') ? substr($name, 1) : $name;
+        foreach (explode('\\', $qualified) as $part) {
+            if (preg_match('/^[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*$/D', $part) !== 1) {
+                throw new \InvalidArgumentException("A legacy {$kind} entry must name a PHP interface.");
+            }
+        }
     }
 
     /**
@@ -642,9 +680,16 @@ final class PluginManifest implements PluginManifestInterface
 
         $records = [];
         foreach ($source as $record) {
-            if (is_string($record) || is_array($record)) {
-                $records[] = $record;
+            if (is_array($record)) {
+                foreach ($record as $key => $_) {
+                    if (!is_string($key)) {
+                        throw new \InvalidArgumentException("A {$kind} capability record must use named fields.");
+                    }
+                }
+            } elseif (!is_string($record)) {
+                continue;
             }
+            $records[] = $record;
         }
 
         return $records;
