@@ -331,4 +331,23 @@ final class PluginsManagerActivationSafetyTest extends TestCase
         }
         rmdir($dir);
     }
+
+    public function testAnAbsentAttributeAndAnUnreadableDeclarationHaveDifferentVerdicts(): void
+    {
+        $manager = $this->bootedWith(requiredCapabilities: [], fixtures: ['SafetySpareFixture' => []]);
+
+        self::assertNull($manager->blockingReasonWith(\stdClass::class));
+        $unknown = __NAMESPACE__ . '\\MissingPluginClass';
+        self::assertStringContainsString($unknown, $manager->blockingReasonWith($unknown));
+        self::assertStringContainsString(
+            UnreadableMetadataPlugin::class,
+            $manager->blockingReasonWith(UnreadableMetadataPlugin::class),
+        );
+    }
+}
+
+/** Deliberately missing the arguments needed to instantiate the metadata attribute. */
+#[\Milpa\Attributes\PluginMetadata]
+final class UnreadableMetadataPlugin
+{
 }

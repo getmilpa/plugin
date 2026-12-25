@@ -149,4 +149,25 @@ final class PluginOperationHandlersTest extends TestCase
         $this->expectExceptionMessage('offline');
         $packages->install('org/report');
     }
+
+    public function testLiveDeclarationsKeepTheBootSetAndOnlyAddLoadableClassesOnce(): void
+    {
+        $root = sys_get_temp_dir() . '/inventory-' . bin2hex(random_bytes(8));
+        $file = $root . '/config/plugins.php';
+        mkdir(\dirname($file), 0700, true);
+        $inventory = new PluginInventory(new InMemoryPluginRegistry(), [RuntimeInstalled::class], $root);
+
+        try {
+            $entries = [false, 'Missing\\Plugin', \stdClass::class, RuntimeInstalled::class, \stdClass::class];
+            file_put_contents($file, '<?php return ' . var_export($entries, true) . ';');
+            self::assertSame([RuntimeInstalled::class, \stdClass::class], $inventory->declaredNow());
+            self::assertSame(['RuntimeInstalled'], array_column($inventory->list(false)['plugins'], 'name'));
+            file_put_contents($file, '<?php return false;');
+            self::assertSame([RuntimeInstalled::class], $inventory->declaredNow());
+        } finally {
+            unlink($file);
+            rmdir(\dirname($file));
+            rmdir($root);
+        }
+    }
 }

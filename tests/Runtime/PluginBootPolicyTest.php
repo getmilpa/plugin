@@ -128,4 +128,13 @@ final class PluginBootPolicyTest extends TestCase
         self::assertSame(ResolutionStatus::Blocked, $graph->resolve([self::CONSUMER])->status);
         self::assertSame(ResolutionStatus::Valid, $graph->resolve([self::CONSUMER], provisions: [$provision])->status);
     }
+
+    public function testSparseScanKeysAreReindexedToADenseListInBootOrder(): void
+    {
+        $graph = new PluginGraph();
+        $records = [3 => self::CONSUMER, 7 => self::PROVIDER];
+        $ordered = $graph->orderFromReport($graph->resolve($records), $records);
+        self::assertSame([0, 1], array_keys($ordered));
+        self::assertSame([self::PROVIDER, self::CONSUMER], $ordered);
+    }
 }

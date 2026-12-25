@@ -41,7 +41,7 @@ final readonly class PluginBootPolicy
      *
      * @param list<array<string, mixed>> $plugins
      *
-     * @return array<int, array<string, mixed>>
+     * @return list<array<string, mixed>>
      */
     public function orderForBoot(array $plugins): array
     {

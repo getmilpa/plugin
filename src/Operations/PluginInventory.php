@@ -115,7 +115,7 @@ final readonly class PluginInventory
 
         $union = $this->declared;
         foreach ($ahora as $clase) {
-            if (\is_string($clase) && !\in_array($clase, $union, true)) {
+            if (\is_string($clase) && !\in_array($clase, $union, true) && class_exists($clase)) {
                 $union[] = $clase;
             }
         }

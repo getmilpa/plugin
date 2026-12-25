@@ -90,24 +90,23 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
     }
 
     /**
-     * El motivo por el que AGREGAR `$newPluginClass` dejaría el grafo bloqueado, o `null` si cerraría.
-     *
-     * La otra mitad de {@see self::blockingReasonWithout()}: el invariante es uno —el grafo nunca se deja
-     * abierto por una mutación (greenhouse decisions/0178). Un plugin sin `#[PluginMetadata]` no declara
-     * `requires`: agregarlo no puede abrir el grafo, así que no hay nada que bloquear. Si el resolver mismo
-     * TRUENA, se falla CERRADO al agregar (a diferencia de quitar, que tiene vía de recuperación): un
-     * registro que podría abrir el grafo y no se pudo verificar no se autoriza.
+     * Check the proposed addition against the running graph. A class without an attribute
+     * declares no requirements. An unreadable class or attribute prevents the check.
      */
     public function blockingReasonWith(string $newPluginClass): ?string
     {
         try {
+            if (!class_exists($newPluginClass)) {
+                return "Cannot load plugin class {$newPluginClass} to check its requirements.";
+            }
             $meta = $this->getMetadataFromAttributes($newPluginClass);
-        } catch (\Throwable) {
-            // Sin metadata no hay `requires`: agregarlo es seguro. No es «no se pudo», es «nada que comprobar».
-            return null;
+        } catch (\Throwable $e) {
+            $this->logger->warning("[Plugins] Cannot read metadata for {$newPluginClass}: " . $e->getMessage());
+
+            return "Cannot read plugin metadata for {$newPluginClass} to check its requirements.";
         }
 
-        return $this->bootPolicy()->blockingReasonWith($this->plugins, $newPluginClass, $meta);
+        return $meta === null ? null : $this->bootPolicy()->blockingReasonWith($this->plugins, $newPluginClass, $meta);
     }
 
     /**
@@ -606,15 +605,18 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
             throw new \Exception("PluginSystem class not found: $className");
         }
 
-        return $this->getMetadataFromAttributes($className);
+        return $this->getMetadataFromAttributes($className)
+            ?? throw new \Exception("PluginSystem {$className} has no metadata defined.");
     }
 
     /**
      * Read metadata from #[PluginMetadata] PHP attributes.
      *
-     * @return array<string, mixed>
+     * @param class-string $className A symbol resolved by the caller before reflection.
+     *
+     * @return array<string, mixed>|null Null if the attribute is absent.
      */
-    private function getMetadataFromAttributes(string $className): array
+    private function getMetadataFromAttributes(string $className): ?array
     {
         $reflection = new \ReflectionClass($className);
 
@@ -622,7 +624,7 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
 
         if (empty($attributes)) {
             $this->logger->info("PluginSystem {$className} has no metadata defined.");
-            throw new \Exception("PluginSystem {$className} has no metadata defined.");
+            return null;
         }
 
         $metadataInstance = $attributes[0]->newInstance();

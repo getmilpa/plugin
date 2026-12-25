@@ -137,7 +137,7 @@ final readonly class PluginGraph
      * @param array<int, array<string, mixed>> $plugins Scanned metadata arrays, keyed-by-name unique
      *                                                  (the manager checks for duplicates when scanning).
      *
-     * @return array<int, array<string, mixed>> The same arrays, in the report's boot order.
+     * @return list<array<string, mixed>> The same arrays, in the report's boot order.
      */
     public function orderFromReport(ResolutionReport $report, array $plugins): array
     {
