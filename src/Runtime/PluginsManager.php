@@ -30,13 +30,7 @@ use Milpa\Interfaces\Tooling\ToolRegistryInterface;
 use Milpa\Plugin\Contracts\ActivationSafetyInterface;
 use Milpa\Plugin\Contracts\PluginRegistryInterface;
 use Milpa\Plugin\Event\PluginEvents;
-use Milpa\Resolver\Engine\GraphResolver;
-use Milpa\Resolver\Ingest\AttributeLoader;
-use Milpa\Resolver\Input\ResolutionInput;
 use Milpa\Resolver\Manifest\HostProfile;
-use Milpa\Resolver\Report\ResolutionReport;
-use Milpa\Resolver\Report\ResolutionStatus;
-use Milpa\ValueObjects\Capability\CapabilityRequirement;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -87,65 +81,12 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
     }
 
     /**
-     * El motivo por el que apagar `$pluginName` dejaría el grafo bloqueado, o `null` si no lo haría.
-     *
-     * Resuelve el MISMO grafo que el arranque, con ese plugin fuera. No es una aproximación: usa el
-     * perfil del host y el resolver que van a decidir de verdad, así que una respuesta afirmativa
-     * aquí es la misma que se daría en el siguiente arranque.
-     *
-     * Sin perfil legible contesta `null`, o sea «adelante»: es exactamente lo que hace el resto de
-     * esta clase cuando no lo encuentra —{@see self::cachedGraphIsBootable()} lo dice con todas sus
-     * letras— porque inventar un perfil bloquearía apagados que hoy funcionan.
-     *
-     * Un plugin que no está entre los activos tampoco bloquea nada: apagar lo que ya está apagado no
-     * cambia el grafo.
+     * Check how removing a plugin affects the remaining graph. Even without a host
+     * profile, the remaining plugins must still satisfy each other's requirements.
      */
     public function blockingReasonWithout(string $pluginName): ?string
     {
-        // Sin perfil de host se usa el PERMISIVO, no se abandona la comprobación.
-        //
-        // Devolver `null` aquí —que es lo que hacía— convertía la guarda en decorativa para toda app
-        // que no declare `milpa.json`, y la plantilla que `milpa/framework` genera no declara ninguno:
-        // o sea, para TODAS. Reproducido con dos proveedores de una capacidad, apagando uno y luego
-        // el otro: el segundo apagado pasó y la app dejó de arrancar — exactamente lo que el docblock
-        // de este método dice que existe para impedir, y que ya había pasado de verdad una vez.
-        //
-        // El perfil permisivo no es «sin comprobación»: no impone exigencias del host, pero SÍ exige
-        // que los `requires` de los plugins cierren, que es justo el caso. Y es lo que el camino de
-        // ARRANQUE de esta misma clase ya hacía —`loadHostProfile() ?? permissiveHostProfile()`— así
-        // que esto no inventa una política: quita una divergencia entre dos caminos que contestaban
-        // la misma pregunta de forma distinta.
-        $hostProfile = $this->loadHostProfile() ?? $this->permissiveHostProfile();
-
-        $restantes = array_values(array_filter(
-            $this->plugins,
-            static fn (array $p): bool => ($p['name'] ?? null) !== $pluginName,
-        ));
-
-        if (\count($restantes) === \count($this->plugins)) {
-            return null;
-        }
-
-        try {
-            $report = $this->resolveGraph($restantes, $hostProfile);
-        } catch (\Throwable $e) {
-            // No poder resolver NO es lo mismo que resolver mal, y aquí la diferencia importa: negar
-            // un apagado porque el instrumento falló dejaría a alguien sin poder apagar nada. Se
-            // avisa y se deja pasar, que es lo que esta clase ya hace con un grafo cacheado ilegible.
-            $this->logger->warning(
-                '[Plugins] No se pudo comprobar si apagar ' . $pluginName . ' bloquearía el arranque: '
-                . $e->getMessage() . '. Se permite el apagado.'
-            );
-
-            return null;
-        }
-
-        if ($report->status !== ResolutionStatus::Blocked) {
-            return null;
-        }
-
-        return $report->firstLearnableLine()
-            ?? 'el grafo de arquitectura quedaría bloqueado; el resolver no reportó un error legible.';
+        return $this->bootPolicy()->blockingReasonWithout($this->plugins, $pluginName);
     }
 
     /**
@@ -166,28 +107,7 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
             return null;
         }
 
-        $hostProfile = $this->loadHostProfile() ?? $this->permissiveHostProfile();
-        $conNuevo = $this->plugins;
-        $conNuevo[] = $meta;
-
-        try {
-            $report = $this->resolveGraph($conNuevo, $hostProfile);
-        } catch (\Throwable $e) {
-            $this->logger->warning(
-                '[Plugins] No se pudo comprobar si registrar ' . $newPluginClass . ' bloquearía el arranque: '
-                . $e->getMessage() . '. Se niega el registro por precaución.'
-            );
-
-            return 'no se pudo comprobar si el grafo cerraría con ' . $newPluginClass
-                . ' (' . $e->getMessage() . '), así que no se autoriza el registro.';
-        }
-
-        if ($report->status !== ResolutionStatus::Blocked) {
-            return null;
-        }
-
-        return $report->firstLearnableLine()
-            ?? 'el grafo de arquitectura quedaría bloqueado; el resolver no reportó un error legible.';
+        return $this->bootPolicy()->blockingReasonWith($this->plugins, $newPluginClass, $meta);
     }
 
     /**
@@ -326,34 +246,10 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
                 $this->scanPluginsPath($pluginPath);
             }
 
-            // ONE milpa/resolver resolution gates AND orders the boot: the same report that
-            // decides whether this graph may boot (replacing the legacy
-            // ContractResolver::validate(), whose missing-require RuntimeException becomes the
-            // report's `blocked` verdict) also dictates the sequence it boots in (replacing
-            // ContractResolver::getLoadOrder() — the report's loadOrder[] runs the same Kahn
-            // pass, so the order is identical). An EMPTY enabled set is skipped whole: there is
-            // nothing to gate and nothing to order, and resolving it against the host profile's
-            // own requiredCapabilities would turn a boot that works today into a crash —
-            // `coa:inspect architecture` already teaches the full-disk picture.
+            // No enabled plugins means there is nothing to order or boot. The host's own
+            // requirements are examined separately by the architecture inspection.
             if ($this->plugins !== []) {
-                $hostProfile = $this->loadHostProfile() ?? $this->permissiveHostProfile();
-                try {
-                    $report = $this->resolveGraph($this->plugins, $hostProfile);
-                } catch (\Throwable $e) {
-                    $this->logger->error('[Plugins] Architecture resolution failed: ' . $e->getMessage());
-                    throw $e instanceof \RuntimeException
-                        ? $e
-                        : new \RuntimeException('Architecture resolution failed: ' . $e->getMessage(), 0, $e);
-                }
-
-                if ($report->status === ResolutionStatus::Blocked) {
-                    $message = $report->firstLearnableLine()
-                        ?? 'the architecture graph is blocked; the resolver reported no learnable error.';
-                    $this->logger->error('[Plugins] Architecture graph is blocked — ' . $message);
-                    throw new \RuntimeException($message);
-                }
-
-                $this->plugins = $this->orderFromReport($report, $this->plugins);
+                $this->plugins = $this->bootPolicy()->orderForBoot($this->plugins);
             }
 
             // capability.resolved (POST): the dependency-ordered plugin graph is final —
@@ -398,7 +294,7 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
             }
         }
 
-        if (!$this->cachedGraphIsBootable($toBoot)) {
+        if (!$this->bootPolicy()->cachedGraphIsBootable($toBoot)) {
             return false;
         }
 
@@ -417,204 +313,16 @@ final class PluginsManager implements ActivationSafetyInterface, PluginsManagerI
         return true;
     }
 
-    /**
-     * Re-validate the cached plugin graph through milpa/resolver against the host profile of the
-     * root `milpa.json` — the same load path `coa:inspect architecture` uses. Every cached metadata
-     * array is rebuilt into a {@see PluginMetadata} record and ingested via
-     * {@see AttributeLoader::fromMetadata()}; each plugin's `requires` becomes a capability
-     * requirement the graph must close. Only a `blocked` verdict rejects the cache (logged with the
-     * report's first learnable error: code + message + why + fix + learn link, via
-     * {@see ResolutionReport::firstLearnableLine()}); `valid`, `bootable_with_warnings` and
-     * `legacy_compatible` all boot. A cache too malformed to even resolve is as unbootable as a
-     * blocked one, so it is rejected too — the fallback path never crashes, it rescans.
-     *
-     * @param array<int, array<string, mixed>> $cachedPlugins Cached metadata arrays
-     *                                                        (name/version/author/site/type/provides/requires/suggests/class).
-     */
-    private function cachedGraphIsBootable(array $cachedPlugins): bool
+    /** Read the current profile for every decision, including a retry after a stale cache. */
+    private function bootPolicy(): PluginBootPolicy
     {
-        $hostProfile = $this->loadHostProfile();
-        if ($hostProfile === null) {
-            // No readable hostProfile: behave exactly as before (no resolver gate). Inventing a
-            // default profile here could block a boot that works today.
-            return true;
-        }
-
-        try {
-            $report = $this->resolveGraph($cachedPlugins, $hostProfile);
-        } catch (\Throwable $e) {
-            $this->logger->warning(
-                '[Plugins] Cached plugin graph could not be re-validated: ' . $e->getMessage()
-                . '. Falling back to a full plugin scan; the cache rebuilds after a successful boot.'
-            );
-            return false;
-        }
-
-        if ($report->status === ResolutionStatus::Blocked) {
-            $message = $report->firstLearnableLine()
-                ?? 'the architecture graph is blocked; the resolver reported no learnable error.';
-            $this->logger->warning(
-                '[Plugins] Cached plugin graph is blocked — ' . $message
-                . ' Falling back to a full plugin scan; the cache rebuilds after a successful boot.'
-            );
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
-     * Resolve a set of plugin metadata arrays through milpa/resolver against a host profile —
-     * the ONE resolution shape both boot paths share: the fresh path (gate + order, see
-     * {@see loadPlugins()}) and the cache-hit re-validation ({@see cachedGraphIsBootable()}).
-     * Every metadata array is rebuilt into a {@see PluginMetadata} record and ingested via
-     * {@see AttributeLoader::fromMetadata()}; each plugin's `requires` becomes a capability
-     * requirement the graph must close — in BOTH real shapes, a legacy bare FQCN string or a
-     * canonical requirement record, via {@see CapabilityRequirement::parse()}.
-     *
-     * @param array<int, array<string, mixed>> $metadataArrays Plugin metadata arrays
-     *                                                         (name/version/author/site/type/provides/requires/suggests/class).
-     *
-     * @throws \Milpa\Resolver\Exceptions\InvalidManifestException A metadata array's name/version
-     *                                                             do not form a valid manifest.
-     */
-    private function resolveGraph(array $metadataArrays, HostProfile $hostProfile): ResolutionReport
-    {
-        $loader = new AttributeLoader();
-        $manifests = [];
-        $requirements = [];
-        foreach ($metadataArrays as $record) {
-            $metadata = new PluginMetadata(
-                version: is_string($record['version'] ?? null) ? $record['version'] : '',
-                author: is_string($record['author'] ?? null) ? $record['author'] : '',
-                site: is_string($record['site'] ?? null) ? $record['site'] : '',
-                name: is_string($record['name'] ?? null) ? $record['name'] : '',
-                type: is_string($record['type'] ?? null) ? $record['type'] : '',
-                provides: is_array($record['provides'] ?? null) ? array_values($record['provides']) : [],
-                requires: is_array($record['requires'] ?? null) ? array_values($record['requires']) : [],
-                suggests: is_array($record['suggests'] ?? null) ? array_values($record['suggests']) : [],
-            );
-            $manifests[] = $loader->fromMetadata($metadata);
-            foreach ($metadata->requires as $entry) {
-                // parse() dispatches both real shapes — a legacy bare FQCN string
-                // (fromInterface, exactly as before) or a canonical requirement record
-                // (fromArray). fromMetadata() above already taught the malformed-entry
-                // lesson, so $entry is string|array here (the T1-M2 seam: a rich
-                // requires record must not raw-TypeError the boot).
-                $requirements[] = CapabilityRequirement::parse($entry);
-            }
-        }
-
-        return (new GraphResolver())->resolve(new ResolutionInput(
-            hostProfile: $hostProfile,
-            versionManifests: $manifests,
-            contractManifests: [],
-            // WHAT THE INSTALLED DISTRIBUTIONS PROVIDE, at boot (P17.4).
-            //
-            // This was `[]`, so the boot graph only ever saw plugins. A host that declared a
-            // requirement on a distribution capability —`tool.registry`, say— got MILPA_CAPABILITY_
-            // MISSING **even with the package installed**, because nothing ever told the graph the
-            // package was there. That made the whole capability→package recommendation unusable in
-            // the one place it matters: a host could not declare what it needs from a distribution
-            // without breaking its own boot.
-            //
-            // The vendor root is derived from the host manifest's directory: they are the same app,
-            // and asking the caller for a second path is asking two questions with one answer.
-            capabilityProvisions: $this->installedProvisions(),
-            capabilityRequirements: $requirements,
-        ));
-    }
-
-    /**
-     * The provisions of the installed distributions, or none when this host has no manifest to
-     * locate them from.
-     *
-     * @return list<\Milpa\ValueObjects\Capability\CapabilityProvision>
-     */
-    private function installedProvisions(string $cargador = 'Milpa\\Resolver\\Ingest\\InstalledCapabilityLoader'): array
-    {
-        $manifiesto = $this->config->hostManifestPath;
-        if (!is_string($manifiesto) || $manifiesto === '') {
-            return [];
-        }
-
-        // La clase puede no estar: este paquete declara `milpa/resolver: ^0.5.2 || ^0.6` y sólo existe
-        // en 0.6. Llamarla sin comprobar afirma una versión que el pin no exige — y con 0.5 instalado
-        // reventaría en el arranque, que es donde menos se puede.
-        if (!class_exists($cargador)) {
-            return [];
-        }
-
-        return $cargador::fromVendor(\dirname($manifiesto) . '/vendor');
-    }
-
-    /**
-     * Project the report's `loadOrder[]` — the boot sequence the SAME resolution that gated the
-     * graph computed (provides -> requires, ties in scan order) — onto the scanned metadata
-     * arrays, so the boot loop and the cache consume the exact arrays they always consumed, now
-     * sequenced by the report.
-     *
-     * Defensive by contract, never silent: both sides derive from the same scanned metadata, so
-     * every `loadOrder` name maps to a record — and every record appears in `loadOrder`, because
-     * the only entries the resolver ever excludes are dependency-cycle members and a cycle means
-     * `blocked`, already thrown at the gate. A mismatch in either direction means the boot would
-     * silently skip or drop a plugin, so this throws instead.
-     *
-     * @param array<int, array<string, mixed>> $plugins Scanned metadata arrays, keyed-by-name unique
-     *                                                  (see scanPlugin()'s duplicate check).
-     *
-     * @return array<int, array<string, mixed>> The same arrays, in the report's boot order.
-     */
-    private function orderFromReport(ResolutionReport $report, array $plugins): array
-    {
-        $byName = [];
-        foreach ($plugins as $plugin) {
-            $byName[$plugin['name']] = $plugin;
-        }
-
-        $ordered = [];
-        foreach ($report->loadOrder as $entry) {
-            $name = $entry['name'] ?? null;
-            if (!is_string($name) || !isset($byName[$name])) {
-                throw new \RuntimeException(sprintf(
-                    "The resolver's loadOrder names '%s', but no scanned plugin carries that name — the resolver and the host disagreed about the inputs.",
-                    is_string($name) ? $name : get_debug_type($name),
-                ));
-            }
-            $ordered[] = $byName[$name];
-        }
-
-        if (count($ordered) !== count($plugins)) {
-            throw new \RuntimeException(sprintf(
-                "The resolver's loadOrder sequences %d of the %d scanned plugins; a dependency cycle would have blocked the gate, so a plugin was dropped without a diagnosis — the resolver and the host disagreed about the inputs.",
-                count($ordered),
-                count($plugins),
-            ));
-        }
-
-        return $ordered;
-    }
-
-    /**
-     * The DELIBERATELY PERMISSIVE profile the fresh path resolves against when the root
-     * `milpa.json` offers no readable hostProfile — the same default `milpa/runtime`'s Kernel
-     * applies: no host-level demands, every legacy path allowed. With it, the gate reduces to
-     * exactly what the legacy `ContractResolver::validate()` enforced (plugin `requires` closed,
-     * no cycles), so a graph that booted before the swap still boots. The cache-hit gate keeps
-     * its "no profile, no gate" contract instead ({@see cachedGraphIsBootable()}); the fresh
-     * path cannot skip the resolution — the same resolve is what ORDERS the boot.
-     */
-    private function permissiveHostProfile(): HostProfile
-    {
-        return new HostProfile(name: 'host', version: '0.0.0', allowedLegacyContracts: ['*']);
+        return new PluginBootPolicy(new PluginGraph($this->config->hostManifestPath), $this->loadHostProfile(), $this->logger);
     }
 
     /**
      * Load the {@see HostProfile} from the repo-root `milpa.json` (its `hostProfile` block — NOT a
      * plugin manifest), mirroring the load path of `coa:inspect architecture`. Returns null when
-     * there is no readable profile: the cache-hit resolver gate then does not apply
-     * ({@see cachedGraphIsBootable()}) and the fresh path falls back to the permissive profile
-     * ({@see permissiveHostProfile()}).
+     * there is no readable profile so the boot policy can apply the appropriate fallback.
      *
      * A missing file or an absent `hostProfile` key stays silent — that is a legitimate
      * no-profile host. But a `hostProfile` block that EXISTS and is malformed (not an object, or
