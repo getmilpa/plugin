@@ -347,4 +347,54 @@ final class PluginManifestTest extends TestCase
 
         $this->assertSame($data, $decoded);
     }
+
+    public function testMetadataKeepsUninstalledInterfaceNamesWithoutAutoloadingThem(): void
+    {
+        $names = ['GlobalService', '\\Uninstalled\\Api\\Handler', 'Uninstalled\\_Repo2'];
+        $loaded = [];
+        $loader = static function (string $name) use (&$loaded): void {
+            if (str_starts_with($name, 'Uninstalled\\') || $name === 'GlobalService') {
+                $loaded[] = $name;
+            }
+        };
+
+        spl_autoload_register($loader);
+        try {
+            $manifest = PluginManifest::fromArray($this->baseData([
+                'contracts' => ['requires' => $names],
+                'authors' => [['name' => false, 'email' => 'contact@example.com']],
+                'homepage' => ['invalid'],
+            ]));
+            $metadata = $manifest->toMetadataArray();
+            self::assertSame($names, $metadata['requires']);
+            self::assertSame('Unknown', $metadata['author']);
+            self::assertSame('contact@example.com', $metadata['site']);
+            self::assertSame([], $loaded);
+        } finally {
+            spl_autoload_unregister($loader);
+        }
+    }
+
+    public function testLegacyMetadataRefusesMalformedNamesInsteadOfDroppingARequirement(): void
+    {
+        foreach (['', 'A\\', '\\\\A', 'A\\\\B', 'A\\1Invalid', 'Invalid name', "A\n"] as $badName) {
+            $manifest = PluginManifest::fromArray($this->baseData(['contracts' => ['requires' => [$badName]]]));
+            try {
+                $manifest->toMetadataArray();
+                self::fail('A malformed interface name escaped as plugin metadata.');
+            } catch (\InvalidArgumentException $error) {
+                self::assertStringContainsString('requires', $error->getMessage());
+            }
+        }
+    }
+
+    public function testCapabilityRecordsMustHaveNamedFieldsAtTheTopLevel(): void
+    {
+        $manifest = PluginManifest::fromArray($this->baseData([
+            'capabilities' => ['provides' => [['id' => 'mailer', 7 => 'orphan']]],
+        ]));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('provides capability record');
+        $manifest->toMetadataArray();
+    }
 }

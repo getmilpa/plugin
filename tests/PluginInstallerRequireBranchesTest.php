@@ -181,4 +181,75 @@ final class PluginInstallerRequireBranchesTest extends InstallerTestCase
         $this->assertSame('github is unreachable', $result->error);
         $this->assertSame('acme/mail-plugin', $result->source, 'A failure that happened before anything was read still echoes the coordinate that was asked for.');
     }
+
+    public function testAnEntrypointWithoutPublicLifecycleHooksCanBeInstalledAndRemoved(): void
+    {
+        $entrypoint = <<<'PHP'
+            <?php
+            namespace Milpa\Plugins\NoLifecycle;
+            final class NoLifecycle {
+                private function install(): void { throw new \LogicException('not public'); }
+            }
+            PHP;
+        $installer = $this->makeInstaller(
+            new FakeDownloader($this->buildExtractDir('NoLifecycle', entrypointBody: $entrypoint)),
+            $this->composerSpy(),
+        );
+        $messages = [];
+        $installer->setOutputCallback(static function (string $line) use (&$messages): void {
+            $messages[] = $line;
+        });
+
+        self::assertTrue($installer->require('acme/no-lifecycle')->success);
+        self::assertNotContains('Plugin install() executed', $messages);
+        self::assertTrue($installer->remove('NoLifecycle')->success);
+        self::assertNull($this->registry->find('NoLifecycle'));
+    }
+
+    public function testAPluginCanProvideOnlyAnUninstallHook(): void
+    {
+        $entrypoint = <<<'PHP'
+            <?php
+            namespace Milpa\Plugins\RemovalOnly;
+            final class RemovalOnly {
+                public static int $calls = 0;
+                public function uninstall(): void { ++self::$calls; }
+            }
+            PHP;
+        $installer = $this->makeInstaller(
+            new FakeDownloader($this->buildExtractDir('RemovalOnly', entrypointBody: $entrypoint)),
+            $this->composerSpy(),
+        );
+
+        self::assertTrue($installer->require('acme/removal-only')->success);
+        self::assertTrue($installer->remove('RemovalOnly')->success);
+        self::assertSame(1, \Milpa\Plugins\RemovalOnly\RemovalOnly::$calls);
+    }
+
+    public function testInstalledManifestContributesProvidesAndVersionUnderItsRegistryName(): void
+    {
+        $this->registry->register($this->makeRecord('Installed'));
+        $directory = $this->tmpRoot . '/plugins/Installed';
+        mkdir($directory);
+        file_put_contents($directory . '/milpa.json', json_encode([
+            'name' => 'vendor/installed',
+            'displayName' => 'Display name',
+            'version' => '2.0.0',
+            'capabilities' => [
+                'provides' => [['id' => 'storage', 'interface' => 'Vendor\\Storage', 'contractVersion' => '1.0.0']],
+                'requires' => [['id' => 'another', 'interface' => 'Vendor\\Other', 'constraint' => '*']],
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $dir = $this->buildExtractDir('Consumer', pluginDeps: ['Installed' => '^2.0']);
+        $manifest = json_decode((string) file_get_contents($dir . '/milpa.json'), true, flags: JSON_THROW_ON_ERROR);
+        $manifest['contracts'] = ['requires' => ['Vendor\\Storage']];
+        file_put_contents($dir . '/milpa.json', json_encode($manifest, JSON_THROW_ON_ERROR));
+        $installer = $this->makeInstaller(new FakeDownloader($dir), $this->composerSpy());
+
+        $resolution = $installer->resolve('acme/consumer');
+        self::assertTrue($resolution->resolvable, implode(', ', $resolution->conflicts));
+        self::assertSame(['Vendor\\Storage'], $resolution->satisfiedContracts);
+        self::assertSame([], $resolution->missingPlugins);
+    }
 }
