@@ -45,9 +45,8 @@ final readonly class PluginBootPolicy
      */
     public function orderForBoot(array $plugins): array
     {
-        $hostProfile = $this->hostProfile ?? $this->permissiveHostProfile();
         try {
-            $report = $this->graph->resolve($plugins, $hostProfile);
+            $report = $this->graph->resolve($plugins, $this->hostProfile);
         } catch (\Throwable $e) {
             $this->logger->error('[Plugins] Architecture resolution failed: ' . $e->getMessage());
             throw $e instanceof \RuntimeException
@@ -81,15 +80,14 @@ final readonly class PluginBootPolicy
      */
     public function cachedGraphIsBootable(array $cachedPlugins): bool
     {
-        $hostProfile = $this->hostProfile;
-        if ($hostProfile === null) {
+        if ($this->hostProfile === null) {
             // No readable hostProfile: behave exactly as before (no resolver gate). Inventing a
             // default profile here could block a boot that works today.
             return true;
         }
 
         try {
-            $report = $this->graph->resolve($cachedPlugins, $hostProfile);
+            $report = $this->graph->resolve($cachedPlugins, $this->hostProfile);
         } catch (\Throwable $e) {
             $this->logger->warning(
                 '[Plugins] Cached plugin graph could not be re-validated: ' . $e->getMessage()
@@ -118,7 +116,6 @@ final readonly class PluginBootPolicy
      */
     public function blockingReasonWithout(array $plugins, string $pluginName): ?string
     {
-        $hostProfile = $this->hostProfile ?? $this->permissiveHostProfile();
 
         $remaining = array_values(array_filter(
             $plugins,
@@ -130,7 +127,7 @@ final readonly class PluginBootPolicy
         }
 
         try {
-            $report = $this->graph->resolve($remaining, $hostProfile);
+            $report = $this->graph->resolve($remaining, $this->hostProfile);
         } catch (\Throwable $e) {
             $this->logger->warning(
                 '[Plugins] No se pudo comprobar si apagar ' . $pluginName . ' bloquearía el arranque: '
@@ -151,11 +148,10 @@ final readonly class PluginBootPolicy
      */
     public function blockingReasonWith(array $plugins, string $newPluginClass, array $metadata): ?string
     {
-        $hostProfile = $this->hostProfile ?? $this->permissiveHostProfile();
         $plugins[] = $metadata;
 
         try {
-            $report = $this->graph->resolve($plugins, $hostProfile);
+            $report = $this->graph->resolve($plugins, $this->hostProfile);
         } catch (\Throwable $e) {
             $this->logger->warning(
                 '[Plugins] No se pudo comprobar si registrar ' . $newPluginClass . ' bloquearía el arranque: '
@@ -177,19 +173,5 @@ final readonly class PluginBootPolicy
 
         return $report->firstLearnableLine()
             ?? 'el grafo de arquitectura quedaría bloqueado; el resolver no reportó un error legible.';
-    }
-
-    /**
-     * The DELIBERATELY PERMISSIVE profile the fresh path resolves against when the root
-     * `milpa.json` offers no readable hostProfile — the same default `milpa/runtime`'s Kernel
-     * applies: no host-level demands, every legacy path allowed. With it, the gate reduces to
-     * exactly what the legacy `ContractResolver::validate()` enforced (plugin `requires` closed,
-     * no cycles), so a graph that booted before the swap still boots. The cache-hit gate keeps
-     * its "no profile, no gate" contract instead ({@see cachedGraphIsBootable()}); the fresh
-     * path cannot skip the resolution — the same resolve is what ORDERS the boot.
-     */
-    private function permissiveHostProfile(): HostProfile
-    {
-        return new HostProfile(name: 'host', version: '0.0.0', allowedLegacyContracts: ['*']);
     }
 }

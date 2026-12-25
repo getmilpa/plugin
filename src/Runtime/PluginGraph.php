@@ -30,27 +30,29 @@ use Milpa\ValueObjects\Capability\CapabilityRequirement;
  */
 final readonly class PluginGraph
 {
-    public function __construct(private ?string $hostManifestPath)
+    public function __construct(private ?string $hostManifestPath = null)
     {
     }
 
     /**
-     * Resolve a set of plugin metadata arrays through milpa/resolver against a host profile —
-     * the ONE resolution shape both boot paths share: the fresh path (gate + order, see
-     * {@see PluginsManager::loadPlugins()}) and the cache-hit re-validation ({@see PluginBootPolicy::cachedGraphIsBootable()}).
+     * Resolve the same metadata for inspection, fresh boots and cache revalidation.
      * Every metadata array is rebuilt into a {@see PluginMetadata} record and ingested via
      * {@see AttributeLoader::fromMetadata()}; each plugin's `requires` becomes a capability
      * requirement the graph must close — in BOTH real shapes, a legacy bare FQCN string or a
      * canonical requirement record, via {@see CapabilityRequirement::parse()}.
      *
-     * @param array<int, array<string, mixed>> $metadataArrays Plugin metadata arrays
-     *                                                         (name/version/author/site/type/provides/requires/suggests/class).
+     * @param array<int, array<string, mixed>>                              $metadataArrays Plugin metadata arrays
+     *                                                                                      (name/version/author/site/type/provides/requires/suggests/class).
+     * @param list<\Milpa\ValueObjects\Capability\CapabilityProvision>|null $provisions     Preloaded by diagnostics, otherwise read from the host.
      *
      * @throws \Milpa\Resolver\Exceptions\InvalidManifestException A metadata array's name/version
      *                                                             do not form a valid manifest.
      */
-    public function resolve(array $metadataArrays, HostProfile $hostProfile): ResolutionReport
-    {
+    public function resolve(
+        array $metadataArrays,
+        ?HostProfile $hostProfile = null,
+        ?array $provisions = null,
+    ): ResolutionReport {
         $loader = new AttributeLoader();
         $manifests = [];
         $requirements = [];
@@ -77,7 +79,8 @@ final readonly class PluginGraph
         }
 
         return (new GraphResolver())->resolve(new ResolutionInput(
-            hostProfile: $hostProfile,
+            // Even without a host profile, plugins must satisfy each other's requirements.
+            hostProfile: $hostProfile ?? new HostProfile(name: 'host', version: '0.0.0', allowedLegacyContracts: ['*']),
             versionManifests: $manifests,
             contractManifests: [],
             // WHAT THE INSTALLED DISTRIBUTIONS PROVIDE, at boot (P17.4).
@@ -91,7 +94,7 @@ final readonly class PluginGraph
             //
             // The vendor root is derived from the host manifest's directory: they are the same app,
             // and asking the caller for a second path is asking two questions with one answer.
-            capabilityProvisions: $this->installedProvisions(),
+            capabilityProvisions: $provisions ?? $this->installedProvisions(),
             capabilityRequirements: $requirements,
         ));
     }

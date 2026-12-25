@@ -108,4 +108,24 @@ final class PluginBootPolicyTest extends TestCase
             self::assertNotNull($failure->getPrevious());
         }
     }
+
+    public function testInspectionAndBootAgreeOnReportsButKeepTheirOwnEmptyGraphBehaviour(): void
+    {
+        $inspector = new \Milpa\Plugin\Runtime\MetadataGraphResolver();
+        $boot = new PluginGraph(null);
+        foreach ([[self::CONSUMER], [self::PROVIDER, self::CONSUMER]] as $records) {
+            self::assertSame($boot->resolve($records)->toArray(), $inspector->diagnose($records)->toArray());
+        }
+        self::assertSame([], $inspector->diagnose([])->metadata);
+        self::assertSame('host@0.0.0', $boot->resolve([])->metadata['hostProfile']);
+    }
+
+    public function testPreloadedDistributionCapabilitiesCanCloseAnInspectedGraph(): void
+    {
+        $provision = new \Milpa\ValueObjects\Capability\CapabilityProvision('storage', 'App\\Storage', '1.1.0');
+        $graph = new PluginGraph();
+
+        self::assertSame(ResolutionStatus::Blocked, $graph->resolve([self::CONSUMER])->status);
+        self::assertSame(ResolutionStatus::Valid, $graph->resolve([self::CONSUMER], provisions: [$provision])->status);
+    }
 }
