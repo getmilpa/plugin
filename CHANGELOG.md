@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [0.20.1](https://github.com/getmilpa/plugin/compare/v0.20.0...v0.20.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **register:** avoid blank line between use imports in config/plugins.php ([#73](https://github.com/getmilpa/plugin/issues/73)) ([0b98374](https://github.com/getmilpa/plugin/commit/0b9837487d64fc00bb250a8e98ecc5cbb84cfcb3))
+
 ## [0.20.0](https://github.com/getmilpa/plugin/compare/v0.19.3...v0.20.0) (2026-12-27)
 
 
