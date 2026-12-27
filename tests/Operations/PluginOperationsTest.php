@@ -818,6 +818,16 @@ final class PluginOperationsTest extends TestCase
         $lista = (string) file_get_contents($raiz . '/config/plugins.php');
         self::assertStringContainsString('use App\Plugins\HolaPlugin\HolaPlugin;', $lista);
         self::assertStringContainsString('HolaPlugin::class,', $lista);
+        self::assertDoesNotMatchRegularExpression('/^use [^\n]+;\n\nuse /m', $lista, 'no blank line inserted between use imports');
+        self::assertStringContainsString("declare(strict_types=1);\n\nuse App\\Plugins\\HolaPlugin\\HolaPlugin;\nuse Milpa\\Plugin\\Operations\\PluginManagementPlugin;\n", $lista);
+
+        $sinUse = $this->appConPlugin('NuevoPlugin');
+        file_put_contents($sinUse . '/config/plugins.php', "<?php\n\ndeclare(strict_types=1);\n\nreturn [\n];\n");
+        self::assertTrue($this->registrar($sinUse, ['name' => 'NuevoPlugin'])['ok']);
+        self::assertStringContainsString(
+            "declare(strict_types=1);\n\nuse App\\Plugins\\NuevoPlugin\\NuevoPlugin;\n\nreturn [\n",
+            (string) file_get_contents($sinUse . '/config/plugins.php'),
+        );
         self::assertStringContainsString('PluginManagementPlugin::class,', $lista, 'y lo que ya estaba sigue');
         // QUE QUEDE ESCRITO NO ES QUE ARRANQUE, y el resultado no lo confunde.
         self::assertStringContainsString('next command or request', (string) $r['hint']);

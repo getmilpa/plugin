@@ -88,12 +88,22 @@ final readonly class LocalPluginRegistration
             ];
         }
 
-        $conUse = preg_replace(
-            '/^(declare\(strict_types=1\);\n)/m',
-            "$1\nuse " . $fqcn . ";\n",
-            $contenido,
-            1,
-        ) ?? $contenido;
+        $useLine = 'use ' . $fqcn . ';';
+        if (preg_match('/^(declare\(strict_types=1\);\n\n)(?=use )/m', $contenido) === 1) {
+            $conUse = preg_replace(
+                '/^(declare\(strict_types=1\);\n\n)(?=use )/m',
+                '$1' . $useLine . "\n",
+                $contenido,
+                1,
+            ) ?? $contenido;
+        } else {
+            $conUse = preg_replace(
+                '/^(declare\(strict_types=1\);\n)/m',
+                "$1\n" . $useLine . "\n",
+                $contenido,
+                1,
+            ) ?? $contenido;
+        }
         // Si no hubo dónde poner el `use`, el FQCN va completo en la lista: sigue siendo válido y no
         // deja el archivo a medias.
         $entrada = $conUse === $contenido ? '    \\' . $fqcn . '::class,' : '    ' . $corto . '::class,';
