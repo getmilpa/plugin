@@ -1,6 +1,13 @@
 # Changelog
 
 
+## [0.20.0](https://github.com/getmilpa/plugin/compare/v0.19.3...v0.20.0) (2026-12-27)
+
+
+### Features
+
+* **isolation:** add out-of-process subprocess extension runner (GOV-12) ([13ce7db](https://github.com/getmilpa/plugin/commit/13ce7db8141963bc40f626bd57ddab30e08b2289))
+
 ## [0.19.3](https://github.com/getmilpa/plugin/compare/v0.19.2...v0.19.3) (2026-12-16)
 
 
